@@ -1,0 +1,32 @@
+{
+  "id": "expert_rnd_g0_7844_mut_g2_2692",
+  "role": "mlp_expert",
+  "architecture": "TinyMLPUnet",
+  "input_shape": [
+    null
+  ],
+  "output_shape": [
+    null
+  ],
+  "dtype": "float32",
+  "params": 1640,
+  "embedding": [
+    -0.3241882097349096,
+    -0.5203975645597068,
+    0.02215145102687623,
+    -0.6611101830666547,
+    0.15050412806008223,
+    0.302413084955937,
+    -0.24578115773859804,
+    0.10962424237895697
+  ],
+  "tags": [
+    "ase_spawn"
+  ],
+  "load_count": 9,
+  "version": "1.0.0",
+  "trainable": true,
+  "dependencies": [],
+  "target_hardware": "cpu",
+  "compiled": false
+}

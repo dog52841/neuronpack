@@ -1,0 +1,32 @@
+{
+  "id": "expert_rnd_g0_7150",
+  "role": "mlp_expert",
+  "architecture": "TinyRNNExpert",
+  "input_shape": [
+    null
+  ],
+  "output_shape": [
+    null
+  ],
+  "dtype": "float32",
+  "params": 816,
+  "embedding": [
+    0.5554597973823547,
+    -0.08469584584236145,
+    0.16203387081623077,
+    0.7251788973808289,
+    -0.13246802985668182,
+    0.20587953925132751,
+    -0.15762075781822205,
+    -0.21765370666980743
+  ],
+  "tags": [
+    "ase_spawn"
+  ],
+  "load_count": 29,
+  "version": "1.0.0",
+  "trainable": true,
+  "dependencies": [],
+  "target_hardware": "cpu",
+  "compiled": false
+}

@@ -1,0 +1,25 @@
+{
+  "id": "standalone_expert",
+  "role": "mlp_expert",
+  "architecture": "feed_forward",
+  "input_shape": [
+    null,
+    4
+  ],
+  "output_shape": [
+    null,
+    8
+  ],
+  "dtype": "float32",
+  "params": 40,
+  "embedding": null,
+  "tags": [
+    "aot"
+  ],
+  "load_count": 0,
+  "version": "1.0.0",
+  "trainable": false,
+  "dependencies": [],
+  "target_hardware": null,
+  "compiled": false
+}

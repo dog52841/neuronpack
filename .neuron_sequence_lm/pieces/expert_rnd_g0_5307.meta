@@ -1,0 +1,32 @@
+{
+  "id": "expert_rnd_g0_5307",
+  "role": "mlp_expert",
+  "architecture": "TinyTransformerExpert",
+  "input_shape": [
+    null
+  ],
+  "output_shape": [
+    null
+  ],
+  "dtype": "float32",
+  "params": 2224,
+  "embedding": [
+    -0.29704710841178894,
+    -0.06794910132884979,
+    0.1771073341369629,
+    0.008871764875948429,
+    0.6171255111694336,
+    0.10309279710054398,
+    0.2970419228076935,
+    0.6292808055877686
+  ],
+  "tags": [
+    "ase_spawn"
+  ],
+  "load_count": 50,
+  "version": "1.0.0",
+  "trainable": true,
+  "dependencies": [],
+  "target_hardware": "cpu",
+  "compiled": false
+}

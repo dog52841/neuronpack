@@ -1,0 +1,34 @@
+{
+  "id": "expert_gen15_mutant",
+  "role": "mlp_expert",
+  "architecture": "feed_forward",
+  "input_shape": [
+    null,
+    16
+  ],
+  "output_shape": [
+    null,
+    2
+  ],
+  "dtype": "float32",
+  "params": 610,
+  "embedding": [
+    -0.23729558289051056,
+    -0.7539027333259583,
+    0.19639956951141357,
+    -0.32301852107048035,
+    -0.2594079375267029,
+    -0.01297664362937212,
+    -0.05086315795779228,
+    -0.4029390215873718
+  ],
+  "tags": [
+    "rsi_demo"
+  ],
+  "load_count": 0,
+  "version": "1.0.0",
+  "trainable": true,
+  "dependencies": [],
+  "target_hardware": "cpu",
+  "compiled": false
+}
