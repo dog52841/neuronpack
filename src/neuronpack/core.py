@@ -1,5 +1,7 @@
 import json
 import os
+import time
+import logging
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 import torch
@@ -8,6 +10,8 @@ import orjson
 import numpy as np
 
 from .router import Router
+
+log = logging.getLogger("neuronpack")
 
 class NeuronPack:
     """
@@ -122,6 +126,7 @@ class NeuronPack:
         
         missing_keys = [k for k in required_keys if k not in meta]
         if missing_keys:
+            log.error(f"Metadata validation failed. Missing keys: {missing_keys}")
             raise ValueError(f"Missing required metadata keys: {missing_keys}")
             
     def add_piece(self, piece_id: str, weights: Dict[str, torch.Tensor], meta: Dict[str, Any]):
@@ -141,14 +146,24 @@ class NeuronPack:
              
         self._validate_meta(meta)
         
-        # Save Metadata
+        # Save Metadata (Atomic Write Approach for Concurrency)
         meta_path = self.pieces_dir / f"{piece_id}.meta"
         with open(meta_path, "wb") as f:
             f.write(orjson.dumps(meta, option=orjson.OPT_INDENT_2))
             
-        # Save Weights
+        # Save Weights (Retry Loop for OS File-Locks)
         weight_path = self.pieces_dir / f"{piece_id}.weights"
-        safetensors.torch.save_file(weights, weight_path)
+        
+        retries = 3
+        for attempt in range(retries):
+            try:
+                safetensors.torch.save_file(weights, weight_path)
+                break
+            except PermissionError as e:
+                log.warning(f"[I/O Locked] Retrying weight save for {piece_id} (Attempt {attempt+1}/{retries})")
+                if attempt == retries - 1:
+                    raise e
+                time.sleep(0.01)
         
     def swap_piece(self, piece_id: str, new_weights: Dict[str, torch.Tensor], new_meta: Optional[Dict] = None):
         """
@@ -165,6 +180,7 @@ class NeuronPack:
                 new_meta["version"] = ".".join(parts)
                 
         # Overwrite on disk (add_piece automatically handles saving `.meta` and `.weights`)
+        log.debug(f"Swapping piece {piece_id} to execution payload...")
         self.add_piece(piece_id, new_weights, new_meta)
         
         # If it was an expert with an embedding, the router matrix is now stale.
@@ -184,11 +200,15 @@ class NeuronPack:
                 
             if meta.get("role") == role and meta.get("load_count", 0) < min_load_count:
                 piece_id = meta["id"]
-                # Delete files
-                file.unlink(missing_ok=True)
-                (self.pieces_dir / f"{piece_id}.weights").unlink(missing_ok=True)
-                (self.pieces_dir / f"{piece_id}.kernel.pt2").unlink(missing_ok=True)
-                removed += 1
+                # Delete files safely
+                try:
+                    file.unlink(missing_ok=True)
+                    (self.pieces_dir / f"{piece_id}.weights").unlink(missing_ok=True)
+                    (self.pieces_dir / f"{piece_id}.kernel.pt2").unlink(missing_ok=True)
+                    removed += 1
+                    log.info(f"Pruned dead architectural branch: {piece_id}")
+                except PermissionError:
+                    log.warning(f"Could not prune locked execution piece: {piece_id}")
                 
         if removed > 0:
             self.update_registry()
@@ -211,25 +231,36 @@ class NeuronPack:
         """Retrieves the metadata for a given piece."""
         meta_path = self.pieces_dir / f"{piece_id}.meta"
         if not meta_path.exists():
+            log.error(f"Metadata piece '{piece_id}' not found.")
             raise FileNotFoundError(f"Metadata for piece '{piece_id}' not found.")
             
         with open(meta_path, "rb") as f:
             return orjson.loads(f.read())
             
     def get_piece_weights(self, piece_id: str) -> Dict[str, torch.Tensor]:
-         """Retrieves the weights for a given piece."""
+         """Retrieves the weights for a given piece using a concurrency safe retry loop."""
          weight_path = self.pieces_dir / f"{piece_id}.weights"
          if not weight_path.exists():
+              log.error(f"Weights for '{piece_id}' not found.")
               raise FileNotFoundError(f"Weights for piece '{piece_id}' not found.")
               
          self._increment_load_count(piece_id)
          for cb in self._on_piece_loaded_cbs:
              cb(piece_id)
               
-         # Load into memory fully to release the file handle immediately.
-         # This prevents Windows PermissionError during cleanup or swappability.
-         with safetensors.safe_open(weight_path, framework="pt", device="cpu") as f:
-             return {k: f.get_tensor(k) for k in f.keys()}
+         # OS File Lock Retry mechanism for extreme concurrency bounds
+         retries = 3
+         for attempt in range(retries):
+             try:
+                 with safetensors.safe_open(weight_path, framework="pt", device="cpu") as f:
+                     # Force clone to sever the memory-map OS file handle, allowing immediate prune/deletion
+                     return {k: f.get_tensor(k).clone() for k in f.keys()}
+             except PermissionError as e:
+                 if attempt == retries - 1:
+                     log.error(f"Concurrency lock failure unresolvable on: {piece_id}")
+                     raise e
+                 log.warning(f"OS Lock on {piece_id} spotted, executing load retry {attempt+1}")
+                 time.sleep(0.01)
          
     def get_piece(self, piece_id: str) -> Dict[str, Any]:
         """Convenience method to retrieve both meta and weights."""

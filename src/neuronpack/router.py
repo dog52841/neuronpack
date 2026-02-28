@@ -1,8 +1,11 @@
 import json
+import logging
 from pathlib import Path
 from typing import List, Dict, Any, Tuple
 import numpy as np
 from numba import njit
+
+log = logging.getLogger("neuronpack")
 
 @njit(fastmath=True, cache=True)
 def _numba_cosine_search(query: np.ndarray, embeddings: np.ndarray, top_k: int):
@@ -85,10 +88,12 @@ class Router:
             Tuple of (list of piece_ids, list of scores)
         """
         if self.embeddings is None or not self.registry:
+            log.error("Router search failed. No experts loaded in registry.")
             raise ValueError("Router has no loaded experts. Call update_registry() on the pack first.")
             
         query = np.array(query_embedding, dtype=np.float32)
         if query.ndim != 1:
+            log.error(f"Router query dimension mismatch: expected 1D, got {query.shape}")
             raise ValueError(f"query_embedding must be a 1D vector, got shape {query.shape}")
             
         # Ensure correct shape for broadcasting into Numba API

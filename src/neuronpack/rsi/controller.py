@@ -1,4 +1,5 @@
 import copy
+import logging
 import torch
 import torch.nn as nn
 from typing import List, Callable, Dict, Any, Tuple
@@ -6,6 +7,8 @@ from neuronpack import NeuronPack
 
 from .evaluator import Evaluator
 from .search import Mutator
+
+log = logging.getLogger("neuronpack")
 
 class RSIController:
     """
@@ -17,11 +20,22 @@ class RSIController:
                  primary_pack: NeuronPack, 
                  base_model: nn.Module,
                  evaluator: Evaluator,
-                 mutator: Mutator):
+                 mutator: Mutator,
+                 significance_threshold: float = 0.01):
+        """
+        Args:
+            primary_pack: The active functioning NeuronPack payload.
+            base_model: The static Torch framework querying the Router.
+            evaluator: The Meta-Objective instance calculating J(A).
+            mutator: The ASE executing dynamic structure mutations.
+            significance_threshold: Floating point multiplier representing the strict 
+                                    growth percentage required to accept a structural mutation (e.g. 0.01 = 1%).
+        """
         self.pack = primary_pack
         self.base_model = base_model
         self.evaluator = evaluator
         self.mutator = mutator
+        self.significance_threshold = significance_threshold
         
         # Keep track of best achieved meta-objective score
         self.best_j_a = float('-inf')
@@ -54,13 +68,10 @@ class RSIController:
             self.best_j_a = current_j_a
             
         report["current_j_a"] = current_j_a
+        log.debug(f"[RSI Phase 1] Status Quo J(A) = {current_j_a:.6f}")
             
         # Phase 2: Propose (Sandbox Expansion)
-        # We simulate the sandbox by tentatively adding pieces to the pack.
-        # If they fail to improve J(A), we instantly prune them (rollback).
         candidate_ids = []
-        
-        # Mutation Strategy: Mutate the embedding of the most heavily loaded expert
         loaded_experts = []
         for pid in self.pack.router.registry.values():
             meta = self.pack.get_piece_meta(pid)
@@ -70,16 +81,16 @@ class RSIController:
             loaded_experts.sort(reverse=True)
             top_expert_id = loaded_experts[0][1]
             
-            # Spawn a mutant with a nudged semantic routing embedding
-            mutant_id_1 = self.mutator.mutate_embedding(top_expert_id, self.pack, noise_scale=0.15)
-            # Spawn a mutant with identical routing but noisy structural weights
-            mutant_id_2 = self.mutator.spawn_clone_with_weight_noise(top_expert_id, self.pack, noise_std=0.01)
+            # Spawn mutants utilizing configured defaults
+            mutant_id_1 = self.mutator.mutate_embedding(top_expert_id, self.pack)
+            mutant_id_2 = self.mutator.spawn_clone_with_weight_noise(top_expert_id, self.pack)
             
             candidate_ids.extend([mutant_id_1, mutant_id_2])
             report["mutations_attempted"] = 2
             
             # Commit the sandbox layout so the Router engine can see them
             self.pack.update_registry()
+            log.info(f"[RSI Phase 2] Proposed 2 architecture mutants sourced from {top_expert_id}")
         
         if not candidate_ids:
              # Seed generation if empty
@@ -87,27 +98,26 @@ class RSIController:
              self.pack.update_registry()
              report["accepted"] = True
              report["reason"] = "seeded_initial_expert"
+             log.info("[RSI Phase 2] Blank architecture. Speculatively seeded random expert.")
              return report
 
         # Phase 3 & 4: Simulate and Evaluate
-        # In a real environment, `self.evaluator.evaluate` might trigger minor training loops
-        # over held-out benchmarks to settle the mutant weights before scoring.
         candidate_j_a = self._evaluate_state()
         report["candidate_j_a"] = candidate_j_a
+        log.debug(f"[RSI Phase 4] Candidate Sandbox J(A') = {candidate_j_a:.6f}")
         
         # Phase 5: Safe Replacement (Statistical Significance Check)
-        # To prevent Goodhart's Law noise, we require a strict > 1% improvement.
         improvement_margin = candidate_j_a - current_j_a
-        is_significant = improvement_margin > (abs(current_j_a) * 0.01)
+        is_significant = improvement_margin > (abs(current_j_a) * self.significance_threshold)
         
         if is_significant:
             # Commit structural changes
             self.best_j_a = candidate_j_a
             report["accepted"] = True
             report["reason"] = "significant_improvement"
+            log.info(f"[RSI Phase 5] ACCEPTED mutated architecture. J(A') > J(A).")
             
-            # Meta-Objective dictates we must actively prune bloat as well to lower C(A).
-            # We skip pruning here to allow the external training loop to manage newborn experts.
+            # Skip pruning here to allow the external loop to control layout
             report["pruned_weak_experts"] = 0
             
         else:
@@ -115,11 +125,15 @@ class RSIController:
             for cid in candidate_ids:
                 weight_path = self.pack.pieces_dir / f"{cid}.weights"
                 meta_path = self.pack.pieces_dir / f"{cid}.meta"
-                weight_path.unlink(missing_ok=True)
-                meta_path.unlink(missing_ok=True)
+                try:
+                    weight_path.unlink(missing_ok=True)
+                    meta_path.unlink(missing_ok=True)
+                except PermissionError:
+                    log.error(f"[RSI Fatal OS] Safetensors {cid} locked during rollback!")
                 
             self.pack.update_registry() # Erase candidates from routing table
             report["accepted"] = False
             report["reason"] = "failed_to_beat_status_quo"
+            log.info(f"[RSI Phase 5] REJECTED architecture. Rolling back Sandbox to Baseline J(A).")
             
         return report

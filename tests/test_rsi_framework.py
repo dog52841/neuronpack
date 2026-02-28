@@ -57,10 +57,10 @@ def test_evaluator_math():
     assert 39.0 < score < 39.5
 
 def test_mutator_search_engine(temp_pack):
-    mutator = Mutator(DummyExpert)
+    mutator = Mutator(DummyExpert, embedded_dim=4)
     
     # 1. Spawn Initial
-    id_seed = mutator.spawn_random_expert(temp_pack, embedded_dim=4)
+    id_seed = mutator.spawn_random_expert(temp_pack)
     assert temp_pack.get_piece_meta(id_seed)["architecture"] == "DummyExpert"
     
     # 2. Clone with weight noise
