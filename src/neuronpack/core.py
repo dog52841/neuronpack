@@ -117,17 +117,40 @@ class NeuronPack:
             cb(self.manifest)
 
     def _validate_meta(self, meta: Dict[str, Any]):
-        """Validates the metadata dictionary against the spec."""
-        required_keys = [
-            "id", "role", "architecture", "input_shape", "output_shape", 
-            "dtype", "params", "embedding", "tags", "load_count", 
-            "version", "trainable", "dependencies", "target_hardware", "compiled"
-        ]
+        """Validates the metadata dictionary against the strict spec."""
+        required_keys = {
+            "id": str,
+            "role": str,
+            "architecture": str,
+            "input_shape": list,
+            "output_shape": list,
+            "dtype": str,
+            "params": int,
+            "embedding": (list, type(None)),
+            "tags": list,
+            "load_count": int,
+            "version": str,
+            "trainable": bool,
+            "dependencies": list,
+            "target_hardware": (str, type(None)),
+            "compiled": bool,
+            "compatibility_group": str,
+            "integrity_hash": str
+        }
         
         missing_keys = [k for k in required_keys if k not in meta]
         if missing_keys:
             log.error(f"Metadata validation failed. Missing keys: {missing_keys}")
             raise ValueError(f"Missing required metadata keys: {missing_keys}")
+            
+        type_failures = []
+        for k, expected_type in required_keys.items():
+            if not isinstance(meta[k], expected_type):
+                type_failures.append(f"'{k}' expected {expected_type}, got {type(meta[k]).__name__}")
+                
+        if type_failures:
+            log.error(f"Metadata type validation failed: {type_failures}")
+            raise TypeError(f"Metadata strict type signature mismatch: {type_failures}")
             
     def add_piece(self, piece_id: str, weights: Dict[str, torch.Tensor], meta: Dict[str, Any]):
         """
@@ -144,12 +167,24 @@ class NeuronPack:
         elif meta["id"] != piece_id:
              raise ValueError(f"piece_id '{piece_id}' does not match meta id '{meta['id']}'")
              
+        # Generate Structural Integrity Hash automatically
+        import hashlib
+        h = hashlib.sha256()
+        for k in sorted(weights.keys()):
+            h.update(k.encode("utf-8"))
+            h.update(str(list(weights[k].shape)).encode("utf-8"))
+        meta["integrity_hash"] = h.hexdigest()
+             
         self._validate_meta(meta)
         
         # Save Metadata (Atomic Write Approach for Concurrency)
         meta_path = self.pieces_dir / f"{piece_id}.meta"
-        with open(meta_path, "wb") as f:
+        tmp_meta_path = meta_path.with_suffix(".meta.tmp")
+        with open(tmp_meta_path, "wb") as f:
             f.write(orjson.dumps(meta, option=orjson.OPT_INDENT_2))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_meta_path, meta_path)
             
         # Save Weights (Retry Loop for OS File-Locks)
         weight_path = self.pieces_dir / f"{piece_id}.weights"
@@ -200,15 +235,25 @@ class NeuronPack:
                 
             if meta.get("role") == role and meta.get("load_count", 0) < min_load_count:
                 piece_id = meta["id"]
-                # Delete files safely
-                try:
-                    file.unlink(missing_ok=True)
-                    (self.pieces_dir / f"{piece_id}.weights").unlink(missing_ok=True)
-                    (self.pieces_dir / f"{piece_id}.kernel.pt2").unlink(missing_ok=True)
+                # Delete files safely in order: kernel, weights, then meta
+                kernel_path = self.pieces_dir / f"{piece_id}.kernel.pt2"
+                weights_path = self.pieces_dir / f"{piece_id}.weights"
+                
+                success = True
+                failed_files = []
+                
+                for p in [kernel_path, weights_path, file]:
+                    try:
+                        p.unlink(missing_ok=True)
+                    except PermissionError:
+                        success = False
+                        failed_files.append(p.name)
+                
+                if success:
                     removed += 1
                     log.info(f"Pruned dead architectural branch: {piece_id}")
-                except PermissionError:
-                    log.warning(f"Could not prune locked execution piece: {piece_id}")
+                else:
+                    log.warning(f"Could not fully prune locked execution piece {piece_id}. Failed files: {failed_files}")
                 
         if removed > 0:
             self.update_registry()

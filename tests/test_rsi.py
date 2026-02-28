@@ -25,7 +25,8 @@ def base_meta():
         "trainable": False,
         "dependencies": [],
         "target_hardware": None,
-        "compiled": False
+        "compiled": False,
+        "compatibility_group": "default_transformers"
     }
 
 def test_on_piece_loaded_telemetry(temp_pack_dir, base_meta):

@@ -55,7 +55,9 @@ class Mutator:
         # Add spherical noise and re-normalize
         noise = np.random.normal(0, scale, size=emb.shape).astype(np.float32)
         new_emb = emb + noise
-        new_emb = new_emb / np.linalg.norm(new_emb)
+        norm = np.linalg.norm(new_emb)
+        norm = max(norm, 1e-8)
+        new_emb = new_emb / norm
         
         new_id = self._generate_new_id(piece_id, meta.get("load_count", 0))
         
@@ -125,7 +127,8 @@ class Mutator:
             "trainable": True,
             "dependencies": [],
             "target_hardware": "cpu",
-            "compiled": False
+            "compiled": False,
+            "compatibility_group": "rsi_dynamic"
         }
         
         pack.add_piece(new_id, weights, meta)

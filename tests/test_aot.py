@@ -36,7 +36,8 @@ def expert_meta():
         "trainable": False,
         "dependencies": [],
         "target_hardware": None,
-        "compiled": False
+        "compiled": False,
+        "compatibility_group": "default_transformers"
     }
 
 def test_aot_compile_and_load(temp_pack_dir, expert_meta):

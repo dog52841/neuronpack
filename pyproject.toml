@@ -4,10 +4,19 @@ build-backend = "hatchling.build"
 
 [project]
 name = "neuronpack"
-version = "0.1.0"
-description = "Universal, hardware-compiled, composable model container format."
+version = "1.0.0"
+authors = [
+  { name="dog52841", email="dog52841@github.com" },
+]
+description = "Universal, hardware-compiled, composable model container format enabling True RSI."
 readme = "README.md"
 requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "torch>=2.0.0",
     "safetensors>=0.4.0",
@@ -17,7 +26,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/yourname/neuronpack"
+Homepage = "https://github.com/dog52841/neuronpack"
+Repository = "https://github.com/dog52841/neuronpack.git"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/neuronpack"]

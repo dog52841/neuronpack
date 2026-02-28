@@ -122,6 +122,7 @@ class RSIController:
             
         else:
             # Rollback Sandbox
+            failed_rollback_ids = []
             for cid in candidate_ids:
                 weight_path = self.pack.pieces_dir / f"{cid}.weights"
                 meta_path = self.pack.pieces_dir / f"{cid}.meta"
@@ -129,7 +130,12 @@ class RSIController:
                     weight_path.unlink(missing_ok=True)
                     meta_path.unlink(missing_ok=True)
                 except PermissionError:
-                    log.error(f"[RSI Fatal OS] Safetensors {cid} locked during rollback!")
+                    failed_rollback_ids.append(cid)
+                    log.error(f"[RSI Fatal OS] Files for {cid} locked during rollback!")
+                    
+            if failed_rollback_ids:
+                report["rollback_partial"] = True
+                report["failed_rollback_ids"] = failed_rollback_ids
                 
             self.pack.update_registry() # Erase candidates from routing table
             report["accepted"] = False

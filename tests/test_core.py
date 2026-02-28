@@ -34,7 +34,8 @@ def valid_meta():
         "trainable": True,
         "dependencies": [],
         "target_hardware": None,
-        "compiled": False
+        "compiled": False,
+        "compatibility_group": "default_transformers"
     }
 
 def test_initialization(temp_pack_dir):

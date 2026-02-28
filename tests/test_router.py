@@ -26,7 +26,8 @@ def base_meta():
         "trainable": True,
         "dependencies": [],
         "target_hardware": None,
-        "compiled": False
+        "compiled": False,
+        "compatibility_group": "default_transformers"
     }
 
 def test_router_similarity():
