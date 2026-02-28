@@ -78,7 +78,7 @@ def test_pack_update_registry(temp_pack_dir, base_meta):
     
     # Reload pack and test router
     loaded = NeuronPack.load(temp_pack_dir)
-    assert loaded.router.embeddings is not None
+    assert loaded.router.index is not None
     assert len(loaded.router.registry) == 2
     
     res_ids, _ = loaded.router.search([1.0, 0.0], top_k=1)
@@ -89,8 +89,8 @@ def test_merge_experts(temp_pack_dir, base_meta):
     
     # wA = 10.0
     # wB = 2.0
-    pack.add_piece("exp_1", {"weight": torch.ones(2, 2) * 10.0}, base_meta | {"id": "exp_1", "embedding": [1.0]})
-    pack.add_piece("exp_2", {"weight": torch.ones(2, 2) * 2.0}, base_meta | {"id": "exp_2", "embedding": [2.0]})
+    pack.add_piece("exp_1", {"weight": torch.ones(2, 2) * 10.0}, base_meta | {"id": "exp_1", "embedding": [1.0, 0.0]})
+    pack.add_piece("exp_2", {"weight": torch.ones(2, 2) * 2.0}, base_meta | {"id": "exp_2", "embedding": [2.0, 0.0]})
     
     # Blend: 80% exp_1 + 20% exp_2
     # Expected: (10 * 0.8) + (2 * 0.2) = 8 + 0.4 = 8.4
@@ -101,8 +101,8 @@ def test_merge_experts(temp_pack_dir, base_meta):
 
 def test_merge_experts_shape_mismatch(temp_pack_dir, base_meta):
     pack = NeuronPack(temp_pack_dir)
-    pack.add_piece("exp_1", {"weight": torch.ones(2, 2)}, base_meta | {"id": "exp_1", "embedding": [1.0]})
-    pack.add_piece("exp_2", {"weight": torch.ones(3, 3)}, base_meta | {"id": "exp_2", "embedding": [2.0]})
+    pack.add_piece("exp_1", {"weight": torch.ones(2, 2)}, base_meta | {"id": "exp_1", "embedding": [1.0, 0.0]})
+    pack.add_piece("exp_2", {"weight": torch.ones(3, 3)}, base_meta | {"id": "exp_2", "embedding": [2.0, 0.0]})
     
     with pytest.raises(RuntimeError): # PyTorch tensor size mismatch during internal add_
         pack.merge_experts(["exp_1", "exp_2"], [0.5, 0.5])

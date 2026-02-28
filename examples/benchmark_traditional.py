@@ -68,7 +68,8 @@ def run_benchmarks():
             "trainable": True,
             "dependencies": [],
             "target_hardware": "cpu",
-            "compiled": False
+            "compiled": False,
+            "compatibility_group": "benchmark"
         }
         pack.add_piece(f"expert_{i}", expert.state_dict(), meta)
         
@@ -123,21 +124,20 @@ def run_benchmarks():
     # ==========================================
     print("--- 3. Routing: Finding Top-1 Expert (1,000 queries) ---")
     
-    # Let's upscale the routing registry to 10,000 for routing stress test
-    print("Scaling router registry temporarily to 10,000 experts for routing test...")
+    # Let's upscale the routing registry to 100,000 for routing stress test
+    print("Scaling router registry temporarily to 100,000 experts for routing test...")
     large_registry = {}
-    large_embs = np.random.randn(10000, 8).astype(np.float32)
-    for i in range(10000):
-        large_embs[i] /= np.linalg.norm(large_embs[i])
+    large_embs = np.random.randn(100000, 8).astype(np.float32)
+    for i in range(100000):
+        large_embs[i] /= max(1e-8, np.linalg.norm(large_embs[i]))
         large_registry[str(i)] = f"exp_{i}"
         
-    pack.router.registry = large_registry
-    pack.router.embeddings = large_embs
+    pack.router.save(large_embs, large_registry)
     
     routing_signatures = np.random.randn(1000, 8).astype(np.float32)
     routing_signatures_pt = torch.tensor(routing_signatures)
     
-    giant_routing_layer = nn.Linear(8, 10000)
+    giant_routing_layer = nn.Linear(8, 100000)
     
     # Traditional PyTorch Forward Route
     start = time.perf_counter()
@@ -147,8 +147,8 @@ def run_benchmarks():
              top_1 = torch.argmax(logits)
     trad_route_time = time.perf_counter() - start
     
-    # NeuronPack Numba Cosine Router
-    # (Do one cold start to compile numba)
+    # NeuronPack HNSWlib Router
+    # (Do one cold start just in case)
     _ = pack.router.search(routing_signatures[0], top_k=1)
     
     start = time.perf_counter()
@@ -157,7 +157,7 @@ def run_benchmarks():
     np_route_time = time.perf_counter() - start
     
     print(f"Traditional (PyTorch nn.Linear Forward): {trad_route_time*1000:.2f} ms")
-    print(f"NeuronPack (Numba @njit Exact Cosine):   {np_route_time*1000:.2f} ms")
+    print(f"NeuronPack (HNSWlib O(log N) KNN):       {np_route_time*1000:.2f} ms")
     
     speedup = trad_route_time / np_route_time if np_route_time > 0 else float('inf')
     if speedup > 1:

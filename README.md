@@ -29,14 +29,12 @@ This massive technical debt **mathematically prevents True Recursive Self-Improv
 NeuronPack breaks down giant static Multi-Layer networks into thousands of isolated "Pieces". 
 Instead of one massive file, you get a highly scalable directory structure containing isolated Safetensors, Metadata, and AOT-Compiled `kernel.pt2` machine-code binaries.
 
-NeuronPack acts as an $O(1)$ isolated File-System Container wrapped by an ultra-low-latency CPU Numba Router.
+NeuronPack acts as an $O(1)$ isolated File-System Container wrapped by an ultra-low-latency CPU Router.
 
-### Components
-
-1.  **Core Container (`NeuronPack`)**: The isolated structural DAG layer enforcing the separation of metadata and parameters on disk. Hot-swappable zero-copy mechanics via Safetensors.
-2.  **`@njit` Search Router (`Router`)**: A dedicated Exact Cosine-Similarity engine that dynamically selects components to load at runtime without dragging PyTorch GPU memory limits.
-3.  **AOT Inductor Compilation**: Utilizes PyTorch 2.x `torch.export` to freeze Python logic into raw C++ library binaries (`.kernel.pt2`) dynamically upon expert insertion.
-4.  **NEURON-RSI Evolutionary Controller**: The architecture search engine. A Meta-Objective Evaluator that autonomously controls spawning, mutating, and Safe-Replacement for dynamic component modules based on pure mathematical fitness tradeoffs (Performance vs. Bloat Penalties).
+1.  **Strict Component Architecture** (Every piece is deterministic and checksum-verified)
+2.  **Safetensors Zero-Copy Memory** (Loads chunks into RAM in micro-seconds)
+3.  **Hyper-Performance Router** ($O(\log N)$ scaling via C++ `hnswlib` mappings)
+4.  **AOT Inductor Graphs** (Sub-routines pre-compiled as binary `.kernel.pt2` files)
 
 ---
 

@@ -323,7 +323,7 @@ class NeuronPack:
         registry_map = {}
         idx = 0
         
-        for file in self.pieces_dir.glob("*.meta"):
+        for file in sorted(self.pieces_dir.glob("*.meta")):
             try:
                 with open(file, "rb") as f:
                     meta = orjson.loads(f.read())

@@ -3,91 +3,81 @@ import logging
 from pathlib import Path
 from typing import List, Dict, Any, Tuple
 import numpy as np
-from numba import njit
+import hnswlib
 
 log = logging.getLogger("neuronpack")
 
-@njit(fastmath=True, cache=True)
-def _numba_cosine_search(query: np.ndarray, embeddings: np.ndarray, top_k: int):
-    """
-    Highly optimized JIT-compiled math backend for exact cosine similarity.
-    query: (1, D), embeddings: (N, D)
-    """
-    q_norm = np.linalg.norm(query[0])
-    q_norm = q_norm if q_norm != 0 else 1.0
-    
-    N = embeddings.shape[0]
-    similarities = np.empty(N, dtype=np.float32)
-    
-    for i in range(N):
-        e_norm = np.linalg.norm(embeddings[i])
-        e_norm = e_norm if e_norm != 0 else 1.0
-        dot_product = np.dot(query[0], embeddings[i])
-        similarities[i] = dot_product / (q_norm * e_norm)
-        
-    k = min(top_k, N)
-    if k == 0:
-        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float32)
-        
-    top_indices = np.argsort(-similarities)[:k]
-    # Numba argsort returns a copy, so pulling from similarities array works smoothly
-    top_scores = np.empty(k, dtype=np.float32)
-    for idx_idx, orig_idx in enumerate(top_indices):
-        top_scores[idx_idx] = similarities[orig_idx]
-        
-    return top_indices, top_scores
-
-
 class Router:
     """
-    Handles fast similarity search over expert embeddings.
+    Handles fast approximate similarity search over expert embeddings 
+    using Hierarchical Navigable Small World (HNSW) graphs.
     """
-    def __init__(self, router_dir: Path):
+    def __init__(self, router_dir: Path, embedded_dim: int = 8, max_elements: int = 100000):
         self.router_dir = Path(router_dir)
         self.registry_path = self.router_dir / "registry.json"
-        self.embeddings_path = self.router_dir / "embeddings.npy"
+        self.index_path = self.router_dir / "index.bin"
         
-        # In-memory indices
-        self.embeddings: np.ndarray | None = None
-        self.registry: Dict[str, str] = {} # maps index (str) to piece_id
+        self.embedded_dim = embedded_dim
+        self.max_elements = max_elements
+        
+        # In-memory HNSW index
+        self.index = hnswlib.Index(space='cosine', dim=self.embedded_dim)
+        
+        # Maps integer HNSW labels back to piece_ids
+        self.registry: Dict[str, str] = {} 
         
         self.load()
         
     def load(self):
-        """Loads embeddings and registry if they exist."""
-        if self.embeddings_path.exists() and self.registry_path.exists():
-            self.embeddings = np.load(self.embeddings_path)
+        """Loads the HNSW binary index and the JSON registry map."""
+        if self.registry_path.exists():
             with open(self.registry_path, "r") as f:
                 self.registry = json.load(f)
+                
+            if self.index_path.exists():
+                # Re-initialize index state with proper max bounds
+                current_elements = len(self.registry)
+                alloc_size = max(self.max_elements, current_elements * 2)
+                self.index.load_index(str(self.index_path), max_elements=alloc_size)
         else:
-            self.embeddings = None
             self.registry = {}
+            self.index.init_index(max_elements=self.max_elements, ef_construction=200, M=16)
             
     def save(self, embeddings: np.ndarray, registry: Dict[str, str]):
-        """Saves embeddings and registry to disk."""
+        """
+        Reconstructs the index from fresh embeddings and saves it to disk. 
+        `embeddings` must be an (N, D) numpy array, and `registry` should map str(idx) -> piece_id.
+        """
         self.router_dir.mkdir(parents=True, exist_ok=True)
         
-        # Save embeddings
-        np.save(self.embeddings_path, embeddings)
-        self.embeddings = embeddings
+        N, D = embeddings.shape
+        if D != self.embedded_dim:
+            log.warning(f"Router dimensionality shifting from {self.embedded_dim} to {D}.")
+            self.embedded_dim = D
+            
+        alloc_size = max(self.max_elements, N * 2)
         
-        # Save registry
+        # Wipe and re-init the HNSW graph to maintain structural cleanliness since 
+        # NeuronPack deletions (prunes) change the absolute integer positions.
+        self.index = hnswlib.Index(space='cosine', dim=self.embedded_dim)
+        self.index.init_index(max_elements=alloc_size, ef_construction=200, M=16)
+        
+        # Add all items simultaneously with sequential integer labels
+        labels = np.arange(N)
+        self.index.add_items(embeddings, labels)
+        
+        # Save binaries
+        self.index.save_index(str(self.index_path))
         with open(self.registry_path, "w") as f:
             json.dump(registry, f, indent=2)
+            
         self.registry = registry
 
     def search(self, query_embedding: np.ndarray | list, top_k: int = 2) -> Tuple[List[str], List[float]]:
         """
-        Finds the top_k matching experts for the given query using exact cosine similarity.
-        
-        Args:
-            query_embedding: 1D vector representing the query semantics.
-            top_k: Number of experts to return.
-            
-        Returns:
-            Tuple of (list of piece_ids, list of scores)
+        Finds the top_k matching experts using HNSW $O(\log N)$ knn_query.
         """
-        if self.embeddings is None or not self.registry:
+        if not self.registry:
             log.error("Router search failed. No experts loaded in registry.")
             raise ValueError("Router has no loaded experts. Call update_registry() on the pack first.")
             
@@ -96,13 +86,21 @@ class Router:
             log.error(f"Router query dimension mismatch: expected 1D, got {query.shape}")
             raise ValueError(f"query_embedding must be a 1D vector, got shape {query.shape}")
             
-        # Ensure correct shape for broadcasting into Numba API
+        # Ensure query is normalized to prevent HNSW cosine math explosions
+        norm = np.linalg.norm(query)
+        if norm > 0:
+            query = query / norm
+            
         query = query.reshape(1, -1)
+        k = min(top_k, len(self.registry))
         
-        # Numba math computation (Near C-speed without Python overhead)
-        top_indices, top_scores = _numba_cosine_search(query, self.embeddings, top_k)
+        # The core search: Near-instantaneous execution
+        labels, distances = self.index.knn_query(query, k=k, num_threads=1)
         
-        # Mapping numerical indices back to piece_ids using the registry.json map
-        expert_ids = [self.registry[str(idx)] for idx in top_indices]
+        # HNSWlib returns cosine *distance*, where 0 is identical and 2 is opposite.
+        # We convert it back to similarity spanning [-1, 1] to match the old API.
+        similarities = 1.0 - distances[0]
         
-        return expert_ids, top_scores.tolist()
+        expert_ids = [self.registry[str(int(lbl))] for lbl in labels[0]]
+        
+        return expert_ids, similarities.tolist()
